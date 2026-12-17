@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>$ANT · The Mill Watch</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌊</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="scanlines"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">⚙︎</span>
+    <span class="brand-name">THE MILL WATCH</span>
+  </div>
+  <div class="ticker-pill">
+    <span class="ticker-sym">$ANT</span>
+    <span class="ticker-sub">ANTHROPIC, PBC</span>
+  </div>
+  <div class="status-pill" id="connStatus">
+    <span class="dot"></span> SIM FEED
+  </div>
+</header>
+
+<div class="disclaimer">
+  ⚠ PLAY MONEY ONLY — this board runs on a simulated price generator, not a real market feed.
+  Anthropic has no public ticker. Built for fun, in honor of the Maslauskiškiai water mill.
+</div>
+
+<main class="board">
+
+  <section class="mill-panel" aria-label="water mill price indicator">
+    <svg id="millSvg" viewBox="0 0 320 320" class="mill-svg">
+      <defs>
+        <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#0c1b2e"/>
+          <stop offset="100%" stop-color="#15304a"/>
+        </linearGradient>
+        <linearGradient id="waterGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#1e6e8c"/>
+          <stop offset="100%" stop-color="#0a3a4d"/>
+        </linearGradient>
+        <linearGradient id="woodGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#8a5a34"/>
+          <stop offset="100%" stop-color="#5c3a1f"/>
+        </linearGradient>
+      </defs>
+
+      <rect x="0" y="0" width="320" height="320" fill="url(#skyGrad)"/>
+
+      <!-- stars -->
+      <g class="stars" fill="#cfe8ff" opacity="0.7">
+        <circle cx="30" cy="30" r="1.4"/>
+        <circle cx="70" cy="18" r="1"/>
+        <circle cx="260" cy="40" r="1.6"/>
+        <circle cx="290" cy="22" r="1"/>
+        <circle cx="150" cy="25" r="1.2"/>
+        <circle cx="200" cy="60" r="1"/>
+      </g>
+
+      <!-- stone mill building -->
+      <g class="mill-house">
+        <rect x="60" y="150" width="110" height="100" fill="#3b3f4a" stroke="#20222a" stroke-width="2"/>
+        <polygon points="55,150 175,150 115,100" fill="#2a2d35" stroke="#1a1c22" stroke-width="2"/>
+        <rect x="95" y="190" width="24" height="60" fill="#1a1c22"/>
+        <rect x="135" y="175" width="18" height="18" fill="#9fd3ff" stroke="#1a1c22" stroke-width="1.5"/>
+        <rect x="70" y="175" width="16" height="16" fill="#9fd3ff" stroke="#1a1c22" stroke-width="1.5"/>
+        <!-- stone texture dots -->
+        <g fill="#2f323c" opacity="0.6">
+          <circle cx="80" cy="165" r="2"/><circle cx="110" cy="220" r="2"/>
+          <circle cx="150" cy="200" r="2"/><circle cx="130" cy="240" r="2"/>
+          <circle cx="90" cy="230" r="2"/>
+        </g>
+      </g>
+
+      <!-- mill wheel axle support -->
+      <rect x="166" y="130" width="10" height="130" fill="#20222a"/>
+
+      <!-- WHEEL (rotates) -->
+      <g id="millWheel" transform-origin="230 195">
+        <circle cx="230" cy="195" r="62" fill="none" stroke="url(#woodGrad)" stroke-width="10"/>
+        <circle cx="230" cy="195" r="10" fill="#5c3a1f" stroke="#2c1b0f" stroke-width="2"/>
+        <g id="paddles" stroke="#6b4428" stroke-width="7" stroke-linecap="round">
+          <!-- 12 spokes/paddles generated via JS if needed, static fallback below -->
+          <line x1="230" y1="195" x2="230" y2="133"/>
+          <line x1="230" y1="195" x2="276" y2="149"/>
+          <line x1="230" y1="195" x2="292" y2="195"/>
+          <line x1="230" y1="195" x2="276" y2="241"/>
+          <line x1="230" y1="195" x2="230" y2="257"/>
+          <line x1="230" y1="195" x2="184" y2="241"/>
+          <line x1="230" y1="195" x2="168" y2="195"/>
+          <line x1="230" y1="195" x2="184" y2="149"/>
+        </g>
+        <circle cx="230" cy="195" r="62" fill="none" stroke="#3a2414" stroke-width="2" opacity="0.5"/>
+      </g>
+
+      <!-- water base -->
+      <rect x="0" y="262" width="320" height="58" fill="url(#waterGrad)"/>
+      <g id="waterWaves" fill="none" stroke="#bfe9f5" stroke-width="2" opacity="0.55">
+        <path d="M0,268 Q20,262 40,268 T80,268 T120,268 T160,268 T200,268 T240,268 T280,268 T320,268"/>
+        <path d="M0,280 Q20,274 40,280 T80,280 T120,280 T160,280 T200,280 T240,280 T280,280 T320,280"/>
+      </g>
+      <g id="splashes"></g>
+    </svg>
+    <div class="mill-caption">WHEEL SPEED = MOMENTUM · SPRAY = VOLATILITY</div>
+  </section>
+
+  <section class="price-panel">
+    <noscript>
+      <div class="js-warning">⚠ This dashboard needs JavaScript enabled to run the price simulator and animate the mill.</div>
+    </noscript>
+    <div class="price-row">
+      <div class="price-main" id="priceMain">$184.20</div>
+      <div class="price-delta up" id="priceDelta">+0.00 (+0.00%)</div>
+    </div>
+    <canvas id="chart" width="640" height="220" class="chart"></canvas>
+    <div class="stats-grid">
+      <div class="stat"><span class="stat-label">OPEN</span><span class="stat-val" id="statOpen">-</span></div>
+      <div class="stat"><span class="stat-label">HIGH</span><span class="stat-val" id="statHigh">-</span></div>
+      <div class="stat"><span class="stat-label">LOW</span><span class="stat-val" id="statLow">-</span></div>
+      <div class="stat"><span class="stat-label">VOLUME</span><span class="stat-val" id="statVol">-</span></div>
+      <div class="stat"><span class="stat-label">GRIST/SEC</span><span class="stat-val" id="statGrist">-</span></div>
+      <div class="stat"><span class="stat-label">MILL HEALTH</span><span class="stat-val" id="statHealth">-</span></div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <span>Icon inspired by the Maslauskiškiai water mill, Lithuania.</span>
+  <span class="sep">·</span>
+  <span>Built as a playful demo. No real trading data.</span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
