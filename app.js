@@ -1,38 +1,146 @@
-// --- $ANT "Mill Watch" — fully simulated price feed, no real market data ---
+// --- $ANT "Mill Watch" ---
+// Two feed modes:
+//  - "sim": local random-walk generator (default, no setup needed)
+//  - "live": polls a real quote from a provider using a key the visitor
+//            supplies themselves, stored only in this browser's localStorage.
+// Either way, the mill wheel / chart / stats are driven by the same
+// `state.price` history, so the rest of the app doesn't care which mode it's in.
+
+const LS_PROVIDER = 'ant_feed_provider';
+const LS_APIKEY = 'ant_feed_apikey';
+const POLL_MS = 20000;     // real-quote poll interval (safe for free tiers)
+const FAST_TICK_MS = 650;  // cosmetic smoothing tick for sim + interpolation
 
 const state = {
+  mode: 'sim',             // 'sim' | 'live'
   price: 184.20,
   open: 184.20,
   high: 184.20,
   low: 184.20,
   volume: 0,
   history: [],
-  momentum: 0,     // smoothed recent return, drives wheel speed/direction
-  volatility: 0.02 // smoothed |return|, drives splash intensity
+  momentum: 0,
+  volatility: 0.02,
+  // live-mode interpolation
+  interpStart: 184.20,
+  interpEnd: 184.20,
+  interpStartedAt: 0,
+  liveFailStreak: 0
 };
 
 const MAX_POINTS = 90;
 
-function tick() {
-  // slow mean-reverting "regime" walk so it trends instead of pure noise
-  const regime = Math.sin(Date.now() / 14000) * 0.15;
-  const noise = (Math.random() - 0.5) * 1.1;
-  const change = regime + noise;
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp01(x) { return Math.max(0, Math.min(1, x)); }
 
-  const prevPrice = state.price;
-  state.price = Math.max(1, state.price + change);
-
-  const ret = (state.price - prevPrice) / prevPrice;
+function applyReturn(prevPrice, newPrice) {
+  const ret = prevPrice ? (newPrice - prevPrice) / prevPrice : 0;
   state.momentum = state.momentum * 0.82 + ret * 0.18;
   state.volatility = state.volatility * 0.85 + Math.abs(ret) * 0.15;
-
-  state.high = Math.max(state.high, state.price);
-  state.low = Math.min(state.low, state.price);
-  state.volume += Math.round(800 + Math.random() * 4000);
-
-  state.history.push(state.price);
+  state.price = newPrice;
+  state.high = Math.max(state.high, newPrice);
+  state.low = Math.min(state.low, newPrice);
+  state.history.push(newPrice);
   if (state.history.length > MAX_POINTS) state.history.shift();
+}
 
+// ---------- SIM MODE ----------
+function simTick() {
+  const regime = Math.sin(Date.now() / 14000) * 0.15;
+  const noise = (Math.random() - 0.5) * 1.1;
+  const newPrice = Math.max(1, state.price + regime + noise);
+  const prev = state.price;
+  applyReturn(prev, newPrice);
+  state.volume += Math.round(800 + Math.random() * 4000);
+  render();
+}
+
+// ---------- LIVE MODE ----------
+async function fetchQuote(provider, key) {
+  if (provider === 'finnhub') {
+    const res = await fetch(`https://finnhub.io/api/v1/quote?symbol=ANT&token=${encodeURIComponent(key)}`);
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    if (typeof data.c !== 'number' || data.c === 0) throw new Error('No price returned (bad symbol or key)');
+    return { price: data.c, open: data.o, high: data.h, low: data.l };
+  }
+  if (provider === 'twelvedata') {
+    const res = await fetch(`https://api.twelvedata.com/quote?symbol=ANT&apikey=${encodeURIComponent(key)}`);
+    const data = await res.json();
+    if (!res.ok || data.status === 'error') throw new Error(data.message || `HTTP ${res.status}`);
+    return {
+      price: parseFloat(data.close),
+      open: parseFloat(data.open),
+      high: parseFloat(data.high),
+      low: parseFloat(data.low),
+      volume: data.volume ? parseInt(data.volume, 10) : undefined
+    };
+  }
+  throw new Error('Unknown provider');
+}
+
+let livePollHandle = null;
+
+async function liveTick() {
+  const provider = localStorage.getItem(LS_PROVIDER) || 'finnhub';
+  const key = localStorage.getItem(LS_APIKEY);
+  if (!key) { setMode('sim'); return; }
+
+  try {
+    const q = await fetchQuote(provider, key);
+    state.liveFailStreak = 0;
+    setStatus('live', `LIVE · ${provider.toUpperCase()}`);
+    document.getElementById('feedMsg').textContent = '';
+
+    if (Number.isFinite(q.open)) state.open = q.open;
+    if (Number.isFinite(q.high)) state.high = Math.max(state.high, q.high);
+    if (Number.isFinite(q.low)) state.low = state.low ? Math.min(state.low, q.low) : q.low;
+    if (Number.isFinite(q.volume)) state.volume = q.volume;
+
+    state.interpStart = state.price;
+    state.interpEnd = q.price;
+    state.interpStartedAt = performance.now();
+  } catch (err) {
+    state.liveFailStreak++;
+    setStatus('error', 'FEED ERROR · USING SIM');
+    document.getElementById('feedMsg').textContent = 'Live fetch failed: ' + err.message;
+    if (state.liveFailStreak >= 3) {
+      // keep retrying in the background, but don't leave the wheel frozen
+      state.interpStart = state.price;
+      state.interpEnd = state.price;
+    }
+  }
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  if (livePollHandle) { clearInterval(livePollHandle); livePollHandle = null; }
+  if (mode === 'live') {
+    state.interpStart = state.price;
+    state.interpEnd = state.price;
+    state.interpStartedAt = performance.now();
+    liveTick();
+    livePollHandle = setInterval(liveTick, POLL_MS);
+  } else {
+    setStatus('sim', 'SIM FEED');
+    document.getElementById('feedMsg').textContent = '';
+  }
+}
+
+function setStatus(cls, text) {
+  const el = document.getElementById('connStatus');
+  el.className = 'status-pill ' + cls;
+  el.innerHTML = '<span class="dot"></span> ' + text;
+}
+
+// the fast tick drives the wheel/chart smoothly regardless of mode
+function fastTick() {
+  if (state.mode === 'sim') { simTick(); return; }
+  // live: interpolate toward the last fetched real price
+  const t = clamp01((performance.now() - state.interpStartedAt) / POLL_MS);
+  const target = lerp(state.interpStart, state.interpEnd, t);
+  const prev = state.price;
+  applyReturn(prev, target);
   render();
 }
 
@@ -93,7 +201,6 @@ function drawChart() {
   const toX = i => (i / (MAX_POINTS - 1)) * w;
   const toY = v => h - ((v - lo) / (hi - lo)) * h;
 
-  // grid
   ctx.strokeStyle = 'rgba(94,122,148,0.15)';
   ctx.lineWidth = 1;
   for (let i = 1; i < 4; i++) {
@@ -106,7 +213,6 @@ function drawChart() {
   const fillTop = isUp ? 'rgba(53,226,138,0.25)' : 'rgba(255,93,108,0.25)';
   const fillBottom = isUp ? 'rgba(53,226,138,0.0)' : 'rgba(255,93,108,0.0)';
 
-  // area fill
   ctx.beginPath();
   ctx.moveTo(toX(0), toY(pts[0]));
   const offset = MAX_POINTS - pts.length;
@@ -120,7 +226,6 @@ function drawChart() {
   ctx.fillStyle = grad;
   ctx.fill();
 
-  // line
   ctx.beginPath();
   pts.forEach((v, i) => {
     const x = toX(i + offset), y = toY(v);
@@ -131,7 +236,6 @@ function drawChart() {
   ctx.lineJoin = 'round';
   ctx.stroke();
 
-  // leading dot
   const lastX = toX(pts.length - 1 + offset), lastY = toY(pts[pts.length - 1]);
   ctx.beginPath();
   ctx.arc(lastX, lastY, 4, 0, Math.PI * 2);
@@ -183,13 +287,12 @@ function frame(now) {
   const dt = Math.min(64, now - lastFrame);
   lastFrame = now;
 
-  // wheel speed/direction driven by momentum; base idle turn so it never fully stops
-  const speed = (state.momentum * 1400) + 10; // deg/sec, min idle speed
+  const speed = (state.momentum * 1400) + 10;
   wheelAngle += (speed * dt) / 1000;
   wheel.setAttribute('transform', `rotate(${wheelAngle} 230 195)`);
 
   splashCooldown -= dt;
-  const splashRate = 120 - Math.min(100, state.volatility * 6000); // ms between splashes, faster when volatile
+  const splashRate = 120 - Math.min(100, state.volatility * 6000);
   if (splashCooldown <= 0) {
     spawnSplash();
     splashCooldown = Math.max(20, splashRate);
@@ -198,7 +301,6 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// gentle wave bob on the water lines
 const waves = document.querySelectorAll('#waterWaves path');
 let waveT = 0;
 setInterval(() => {
@@ -208,8 +310,50 @@ setInterval(() => {
   });
 }, 60);
 
+// ---------- Settings modal ----------
+const backdrop = document.getElementById('settingsBackdrop');
+const providerSelect = document.getElementById('providerSelect');
+const apiKeyInput = document.getElementById('apiKeyInput');
+
+function openModal() { backdrop.classList.add('open'); }
+function closeModal() { backdrop.classList.remove('open'); }
+
+document.getElementById('settingsBtn').addEventListener('click', openModal);
+document.getElementById('closeSettingsBtn').addEventListener('click', closeModal);
+backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+
+document.getElementById('saveKeyBtn').addEventListener('click', () => {
+  const key = apiKeyInput.value.trim();
+  const provider = providerSelect.value;
+  if (!key) {
+    document.getElementById('feedMsg').textContent = 'Paste a key first.';
+    return;
+  }
+  localStorage.setItem(LS_PROVIDER, provider);
+  localStorage.setItem(LS_APIKEY, key);
+  state.liveFailStreak = 0;
+  setMode('live');
+  closeModal();
+});
+
+document.getElementById('clearKeyBtn').addEventListener('click', () => {
+  localStorage.removeItem(LS_PROVIDER);
+  localStorage.removeItem(LS_APIKEY);
+  apiKeyInput.value = '';
+  setMode('sim');
+});
+
 // ---------- boot ----------
-state.history.push(state.price);
-render();
-requestAnimationFrame(frame);
-setInterval(tick, 650);
+(function boot() {
+  const storedProvider = localStorage.getItem(LS_PROVIDER);
+  const storedKey = localStorage.getItem(LS_APIKEY);
+  if (storedProvider) providerSelect.value = storedProvider;
+  if (storedKey) apiKeyInput.value = storedKey;
+
+  state.history.push(state.price);
+  render();
+  requestAnimationFrame(frame);
+  setInterval(fastTick, FAST_TICK_MS);
+
+  setMode(storedKey ? 'live' : 'sim');
+})();

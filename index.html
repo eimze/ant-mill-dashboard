@@ -25,7 +25,38 @@
   <div class="status-pill" id="connStatus">
     <span class="dot"></span> SIM FEED
   </div>
+  <button class="gear-btn" id="settingsBtn" aria-label="Live feed settings" title="Connect a real price feed">⚙</button>
 </header>
+
+<div class="modal-backdrop" id="settingsBackdrop">
+  <div class="modal" role="dialog" aria-label="Live feed settings">
+    <h2>Connect a real $ANT feed</h2>
+    <p class="modal-copy">
+      Paste a free API key from a quote provider. It's saved only in
+      <em>this browser's</em> local storage and is sent straight from your
+      browser to that provider — never to us, never deployed in the site's code.
+    </p>
+    <label class="modal-label">Provider</label>
+    <select id="providerSelect">
+      <option value="finnhub">Finnhub (finnhub.io) — free tier</option>
+      <option value="twelvedata">Twelve Data (twelvedata.com) — free tier</option>
+    </select>
+    <label class="modal-label">API key</label>
+    <input id="apiKeyInput" type="text" autocomplete="off" spellcheck="false" placeholder="paste your key here">
+    <div class="modal-links">
+      <a href="https://finnhub.io/register" target="_blank" rel="noopener">Get a free Finnhub key →</a>
+      <a href="https://twelvedata.com/pricing" target="_blank" rel="noopener">Get a free Twelve Data key →</a>
+    </div>
+    <div class="modal-actions">
+      <button id="clearKeyBtn" class="btn-ghost">Disconnect</button>
+      <button id="saveKeyBtn" class="btn-primary">Save & connect</button>
+    </div>
+    <div class="modal-footer-row">
+      <span id="feedMsg" class="feed-msg"></span>
+      <button id="closeSettingsBtn" class="btn-ghost">Close</button>
+    </div>
+  </div>
+</div>
 
 <div class="disclaimer">
   ⚠ PLAY MONEY ONLY — this board runs on a simulated price generator, not a real market feed.
